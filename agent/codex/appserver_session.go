@@ -1526,7 +1526,7 @@ func (s *appServerSession) flushPendingAsThinking() {
 	s.pendingMsgs = s.pendingMsgs[:0]
 	s.stateMu.Unlock()
 
-	for _, text := range msgs {
+	for _, text := range compactAgentMessageSnapshots(msgs) {
 		if strings.TrimSpace(text) != "" {
 			s.emit(core.Event{Type: core.EventThinking, Content: text})
 		}
@@ -1539,7 +1539,7 @@ func (s *appServerSession) flushPendingAsText() {
 	s.pendingMsgs = s.pendingMsgs[:0]
 	s.stateMu.Unlock()
 
-	for _, text := range msgs {
+	for _, text := range compactAgentMessageSnapshots(msgs) {
 		if strings.TrimSpace(text) != "" {
 			s.emit(core.Event{Type: core.EventText, Content: text})
 		}

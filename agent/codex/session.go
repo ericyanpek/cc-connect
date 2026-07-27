@@ -435,12 +435,42 @@ func (cs *codexSession) handleEvent(raw map[string]any) {
 	}
 }
 
+// compactAgentMessageSnapshots collapses Codex agent_message snapshots into
+// their growing-prefix chains. Codex emits each agent_message as a full
+// cumulative snapshot rather than an incremental delta, so naively joining all
+// buffered messages duplicates earlier text. For each run of messages where one
+// is a prefix of the next, only the longest (latest) snapshot is kept.
+func compactAgentMessageSnapshots(msgs []string) []string {
+	var out []string
+	for _, msg := range msgs {
+		if strings.TrimSpace(msg) == "" {
+			continue
+		}
+		if len(out) == 0 {
+			out = append(out, msg)
+			continue
+		}
+		last := out[len(out)-1]
+		switch {
+		case msg == last:
+			continue
+		case strings.HasPrefix(msg, last):
+			out[len(out)-1] = msg
+		case strings.HasPrefix(last, msg):
+			continue
+		default:
+			out = append(out, msg)
+		}
+	}
+	return out
+}
+
 // flushPendingAsThinking emits all buffered agent_messages as EventThinking.
 func (cs *codexSession) flushPendingAsThinking() {
 	if cs.ctx.Err() != nil {
 		return
 	}
-	for _, text := range cs.pendingMsgs {
+	for _, text := range compactAgentMessageSnapshots(cs.pendingMsgs) {
 		if cs.ctx.Err() != nil {
 			return
 		}
@@ -459,7 +489,7 @@ func (cs *codexSession) flushPendingAsText() {
 	if cs.ctx.Err() != nil {
 		return
 	}
-	for _, text := range cs.pendingMsgs {
+	for _, text := range compactAgentMessageSnapshots(cs.pendingMsgs) {
 		if cs.ctx.Err() != nil {
 			return
 		}
