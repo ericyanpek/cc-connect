@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -1634,8 +1635,23 @@ func (p *Platform) dispatchMessage(ctx context.Context, msgType, content string,
 			text += fmt.Sprintf(", %ds", mediaBody.Duration/1000)
 		}
 		text += "]"
+		fileName := mediaBody.FileName
+		if fileName == "" {
+			fileName = fmt.Sprintf("video_%s.mp4", mediaBody.FileKey)
+		}
+		var files []core.FileAttachment
+		videoData, err := p.downloadResource(messageID, mediaBody.FileKey, "file")
+		if err != nil {
+			slog.Error(p.tag()+": download video failed", "error", err)
+		} else {
+			files = append(files, core.FileAttachment{
+				MimeType: detectVideoMimeType(videoData, fileName),
+				Data:     videoData,
+				FileName: fileName,
+			})
+		}
 		var images []core.ImageAttachment
-		if mediaBody.ImageKey != "" {
+		if len(files) == 0 && mediaBody.ImageKey != "" {
 			if thumbData, thumbMime, err := p.downloadImage(messageID, mediaBody.ImageKey); err == nil {
 				images = append(images, core.ImageAttachment{MimeType: thumbMime, Data: thumbData})
 			} else {
@@ -1646,7 +1662,7 @@ func (p *Platform) dispatchMessage(ctx context.Context, msgType, content string,
 			SessionKey: sessionKey, Platform: p.platformName,
 			MessageID: messageID,
 			UserID:    userID, UserName: userName, ChatName: chatName,
-			Content: text, ExtraContent: quoted.text, Images: images, ReplyCtx: rctx,
+			Content: text, ExtraContent: quoted.text, Images: images, Files: files, ReplyCtx: rctx,
 			UserMessageTimeMs: createTimeMs,
 		})
 
@@ -2849,6 +2865,34 @@ func (p *Platform) downloadResource(messageID, fileKey, resType string) ([]byte,
 	}
 	slog.Debug(p.tag()+": downloaded resource", "key", fileKey, "type", resType, "size", len(data))
 	return data, nil
+}
+
+func detectVideoMimeType(data []byte, fileName string) string {
+	if len(data) >= 12 && string(data[4:8]) == "ftyp" {
+		return "video/mp4"
+	}
+	if len(data) >= 4 && data[0] == 0x1A && data[1] == 0x45 && data[2] == 0xDF && data[3] == 0xA3 {
+		if strings.HasSuffix(strings.ToLower(fileName), ".webm") {
+			return "video/webm"
+		}
+		return "video/x-matroska"
+	}
+	if len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "AVI " {
+		return "video/x-msvideo"
+	}
+	switch strings.ToLower(filepath.Ext(fileName)) {
+	case ".mp4", ".m4v":
+		return "video/mp4"
+	case ".mov":
+		return "video/quicktime"
+	case ".webm":
+		return "video/webm"
+	case ".mkv":
+		return "video/x-matroska"
+	case ".avi":
+		return "video/x-msvideo"
+	}
+	return "video/mp4"
 }
 
 func detectMimeType(data []byte) string {
