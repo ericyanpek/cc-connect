@@ -20,6 +20,7 @@ import (
 	"github.com/chenhg5/cc-connect/config"
 	"github.com/chenhg5/cc-connect/core"
 	"github.com/chenhg5/cc-connect/daemon"
+	"github.com/chenhg5/cc-connect/internal/agentcoresearch"
 	// Agent and platform imports are in separate plugin_*.go files
 	// controlled by build tags. See Makefile for selective compilation.
 )
@@ -202,6 +203,17 @@ type providerWiringResult struct {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == agentcoresearch.Subcommand {
+		if len(os.Args) != 3 {
+			fmt.Fprintln(os.Stderr, "Usage: cc-connect agentcore-web-search <gateway-mcp-url>")
+			os.Exit(2)
+		}
+		if err := agentcoresearch.Serve(context.Background(), os.Args[2], os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	checkUpdateAsync()
 
 	// Handle subcommands before flag parsing
@@ -376,6 +388,15 @@ func main() {
 
 	engines := make([]*core.Engine, 0, len(cfg.Projects))
 	effectiveWorkDirs := make([]string, 0, len(cfg.Projects))
+	var search *agentcoresearch.Launcher
+	if cfg.WebSearch != nil {
+		executable, err := os.Executable()
+		if err != nil {
+			slog.Error("failed to locate AgentCore web search launcher", "error", err)
+			os.Exit(1)
+		}
+		search = &agentcoresearch.Launcher{Executable: executable, GatewayURL: cfg.WebSearch.GatewayURL}
+	}
 
 	for _, proj := range cfg.Projects {
 		// Inject project-level run_as_user / run_as_env into the agent's
@@ -390,7 +411,7 @@ func main() {
 				proj.Agent.Options["run_as_env"] = proj.RunAsEnv
 			}
 		}
-		agent, err := core.CreateAgent(proj.Agent.Type, buildAgentOptions(cfg.DataDir, proj))
+		agent, err := core.CreateAgent(proj.Agent.Type, buildAgentOptions(cfg.DataDir, proj, search))
 		if err != nil {
 			slog.Error("failed to create agent", "project", proj.Name, "error", err)
 			os.Exit(1)
@@ -1888,13 +1909,16 @@ func convertProviderModels(ms []config.ProviderModelConfig) []core.ModelOption {
 	return opts
 }
 
-func buildAgentOptions(dataDir string, proj config.ProjectConfig) map[string]any {
+func buildAgentOptions(dataDir string, proj config.ProjectConfig, search *agentcoresearch.Launcher) map[string]any {
 	opts := make(map[string]any, len(proj.Agent.Options)+2)
 	for k, v := range proj.Agent.Options {
 		opts[k] = v
 	}
 	opts["cc_data_dir"] = dataDir
 	opts["cc_project"] = proj.Name
+	if search != nil {
+		opts[agentcoresearch.OptionKey] = *search
+	}
 	return opts
 }
 

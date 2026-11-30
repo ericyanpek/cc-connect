@@ -58,6 +58,16 @@
 # 也可用环境变量 CC_MAX_ATTACHMENT_SIZE_MB 覆盖（同样单位 MiB；设置后优先级高于本配置项）。
 # max_attachment_size_mb = 50
 
+# Optional default public web search for every Codex and Claude Code project.
+# 让所有 Codex 和 Claude Code 项目默认使用 AgentCore Gateway 搜索公开网页。
+# Requires an existing AWS_IAM AgentCore Gateway exposing websearch___WebSearch.
+# The EC2 instance role needs bedrock-agentcore:InvokeGateway on that gateway;
+# no keys or profiles are read. Omit this section to keep existing behavior.
+# See docs/agentcore-web-search.md for setup and verification.
+# [web_search]
+# provider = "agentcore"
+# gateway_url = "${AGENTCORE_SEARCH_GATEWAY_URL}"
+
 [log]
 level = "info" # debug, info, warn, error
 

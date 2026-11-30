@@ -175,7 +175,7 @@ func TestBuildAgentOptionsInjectsProjectScope(t *testing.T) {
 		},
 	}
 
-	got := buildAgentOptions("/tmp/data", proj)
+	got := buildAgentOptions("/tmp/data", proj, nil)
 
 	if got["cc_data_dir"] != "/tmp/data" {
 		t.Fatalf("cc_data_dir = %v, want %q", got["cc_data_dir"], "/tmp/data")
