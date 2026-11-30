@@ -16,7 +16,6 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/chenhg5/cc-connect/core"
-	"github.com/chenhg5/cc-connect/internal/agentcoresearch"
 )
 
 func init() {
@@ -45,7 +44,6 @@ type Agent struct {
 	appendPrompt    string
 	cmd             string   // CLI binary name, default "codex"
 	cliExtraArgs    []string // extra args parsed from cmd after the binary
-	webSearch       agentcoresearch.Launcher
 	providers       []core.ProviderConfig
 	activeIdx       int      // -1 = no provider set
 	configEnv       []string // env vars from [projects.agent.options.env] — persists across SetSessionEnv calls
@@ -66,7 +64,6 @@ func New(opts map[string]any) (core.Agent, error) {
 	codexHome, _ := opts["codex_home"].(string)
 	systemPrompt, _ := opts["system_prompt"].(string)
 	appendPrompt, _ := opts["append_system_prompt"].(string)
-	webSearch, _ := opts[agentcoresearch.OptionKey].(agentcoresearch.Launcher)
 	mode = normalizeMode(mode)
 	backend = normalizeBackend(backend)
 	appServerURL = normalizeAppServerURL(appServerURL)
@@ -106,7 +103,6 @@ func New(opts map[string]any) (core.Agent, error) {
 		appendPrompt:    strings.TrimSpace(appendPrompt),
 		cmd:             cmd,
 		cliExtraArgs:    cliExtraArgs,
-		webSearch:       webSearch,
 		configEnv:       configEnv,
 		activeIdx:       -1,
 	}, nil
@@ -357,6 +353,7 @@ func readCodexCachedModels() []core.ModelOption {
 	return parseCodexModelsJSON(b)
 }
 
+
 // parseCodexModelsJSON parses a Codex models JSON file (model_catalog.json
 // or models_cache.json) into a deduplicated, filtered slice of ModelOption.
 // It is shared by readCodexCachedModels and readCodexModelCatalog.
@@ -401,6 +398,7 @@ func parseCodexModelsJSON(data []byte) []core.ModelOption {
 	}
 	return models
 }
+
 
 // readCodexModelCatalog reads $CODEX_HOME/config.toml to find the
 // model_catalog_json setting, then reads and parses that JSON file.
@@ -502,21 +500,13 @@ func (a *Agent) StartSession(ctx context.Context, sessionID string) (core.AgentS
 		}
 	}
 
-	var searchArgs []string
-	if a.webSearch.Executable != "" {
-		searchArgs = a.webSearch.CodexArgs()
-		appendPrompt = agentcoresearch.AppendGuidance(appendPrompt)
-	}
 	if backend == "app_server" {
-		return newAppServerSession(ctx, appServerURL, workDir, model, reasoningEffort, mode, sessionID, baseURL, provName, extraEnv, codexHome, systemPrompt, appendPrompt, searchArgs...)
+		return newAppServerSession(ctx, appServerURL, workDir, model, reasoningEffort, mode, sessionID, baseURL, provName, extraEnv, codexHome, systemPrompt, appendPrompt)
 	}
 	if codexHome != "" {
 		extraEnv = append(extraEnv, "CODEX_HOME="+codexHome)
 	}
 
-	if len(searchArgs) > 0 {
-		cliExtraArgs = append(append([]string(nil), cliExtraArgs...), searchArgs...)
-	}
 	return newCodexSession(ctx, cliBin, cliExtraArgs, workDir, model, reasoningEffort, mode, sessionID, baseURL, extraEnv, provName, systemPrompt, appendPrompt)
 }
 
@@ -569,9 +559,6 @@ func (a *Agent) WorkspaceAgentOptions() map[string]any {
 	opts := map[string]any{
 		"mode":    a.mode,
 		"backend": a.backend,
-	}
-	if a.webSearch.Executable != "" {
-		opts[agentcoresearch.OptionKey] = a.webSearch
 	}
 	if a.model != "" {
 		opts["model"] = a.model
